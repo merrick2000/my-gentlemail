@@ -1,0 +1,274 @@
+import { Archive, FileText, Inbox, OctagonAlert, PenLine, Send, Settings, Shield, Trash2, Webhook } from "lucide-react";
+import type { User } from "@/lib/auth";
+import type { UpdateNews } from "@/lib/updates";
+import { FOLDERS, type Folder, type SwitcherGroup, folderName } from "@/lib/db";
+import { plural, t } from "@lingui/core/macro";
+import { cn } from "@/lib/utils";
+import { LogoMark, Wordmark, hasLogo } from "./brand";
+import { ComposeDock, ComposeFab, NewMessageLink } from "./compose-dock";
+import { MailboxSwitcher } from "./mailbox-switcher";
+import { SidebarNav } from "./mobile-nav";
+import { Toaster } from "./ui/sonner";
+import { UpdateNotice } from "./update-notice";
+import { UserMenu } from "./user-menu";
+
+/*
+ * The app's frame (sidebar and content area) drawn from what it's given. No database:
+ * Shell in shell.tsx loads the mailboxes and unread counts, and stories pass made-up ones.
+ */
+
+export type ShellViewProps = {
+  /** Who is signed in, and the language saved on the account. Admins also see Admin, API & webhooks and the version. */
+  user: Pick<User, "name" | "email" | "role" | "language"> & { id?: string };
+  /** The mailboxes this person can open, by domain, with their inbox unread counts. */
+  groups: SwitcherGroup[];
+  /** The mailbox open now, if any: its folders show. */
+  mailboxId?: string;
+  /** Unread messages per folder of the open mailbox. */
+  unread?: Partial<Record<Folder, number>>;
+  /** This person's drafts in the open mailbox. */
+  drafts?: number;
+  /** The selected sidebar item: a folder, "settings", "admin", "api" or "security". */
+  folder?: string;
+  flash?: { msg?: string | null; err?: string | null };
+  /** A newer GentleMail, for admins. */
+  update?: UpdateNews | null;
+  /** Let the page use the whole content area, edge to edge (mail lists). */
+  bleed?: boolean;
+  /** On a phone, New message floats at the bottom right (mail lists). Elsewhere it's in the menu. */
+  fab?: boolean;
+  children: React.ReactNode;
+};
+
+const folderIcon = {
+  inbox: Inbox,
+  sent: Send,
+  archive: Archive,
+  spam: OctagonAlert,
+  trash: Trash2,
+} as const;
+
+function NavItem({
+  href,
+  active,
+  icon: Icon,
+  children,
+  count,
+  strong,
+  countLabel,
+  i,
+}: {
+  href: string;
+  active?: boolean;
+  icon?: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+  count?: number;
+  /** Inbox count stands out; other folders get a quiet number. */
+  strong?: boolean;
+  /** What the count is, for screen readers (default: unread messages). */
+  countLabel?: string;
+  /** Its place in the phone menu's staggered entrance. */
+  i?: number;
+}) {
+  return (
+    <a
+      href={href}
+      aria-current={active ? "page" : undefined}
+      style={i === undefined ? undefined : ({ "--i": i } as React.CSSProperties)}
+      className={cn(
+        i !== undefined && "nav-item",
+        "group relative flex h-9 items-center gap-3 rounded-md px-3 text-[13.5px] text-sidebar-foreground/80 transition-colors",
+        "hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-violet",
+        active && "bg-sidebar-accent font-semibold text-sidebar-foreground",
+      )}
+    >
+      {active && <span className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-lime" aria-hidden="true" />}
+      {Icon && <Icon className={cn("size-4 shrink-0 text-sidebar-muted", active && "text-lime")} />}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {!!count && (
+        <span
+          className={cn(
+            "rounded-sm px-1.5 text-[11px] leading-[18px] font-bold tabular-nums",
+            strong ? "bg-lime text-lime-ink" : "bg-sidebar-accent text-sidebar-foreground/80 group-hover:bg-sidebar",
+          )}
+          aria-label={countLabel ?? t({ id: "shell.unread_count", message: plural(count, { one: "# unread", other: "# unread" }) })}
+        >
+          {count}
+        </span>
+      )}
+    </a>
+  );
+}
+
+export function ShellView({ user, groups, mailboxId, unread = {}, drafts = 0, folder, flash, update, bleed, fab, children }: ShellViewProps) {
+  const all = groups.flatMap((g) => g.mailboxes);
+  const current = all.find((m) => m.id === mailboxId) ?? null;
+  // Sent mail is never "unread" for you, so it gets no badge.
+  const badge = (f: Folder) => (f === "sent" ? undefined : unread[f]);
+
+  return (
+    <div className="min-h-screen md:grid md:grid-cols-[256px_minmax(0,1fr)]">
+      {/* Always ink, like the Softwaiz site header; on phones a bar pinned to the top. */}
+      <aside className="scrollbar-thin sticky top-0 z-30 flex flex-col gap-1 bg-sidebar p-3 text-sidebar-foreground [color-scheme:dark] md:h-screen md:overflow-y-auto">
+        <SidebarNav
+          brand={
+            <a href="/" className="flex h-9 items-center gap-2.5 text-[17px] text-sidebar-foreground">
+              {/* The GentleMail wordmark carries the name by itself, as on gentlemail.dev; a renamed instance gets its mark and name. */}
+              {hasLogo() ? (
+                <Wordmark className="h-[21px]" />
+              ) : (
+                <>
+                  <LogoMark />
+                  <Wordmark />
+                </>
+              )}
+            </a>
+          }
+        >
+          {all.length > 0 && (
+            <div className="nav-item mb-3" style={{ "--i": 1 } as React.CSSProperties}>
+              <MailboxSwitcher
+                current={current && { id: current.id, address: current.address, name: current.name }}
+                groups={groups}
+                folder={folder}
+              />
+            </div>
+          )}
+          {current && (
+            <>
+              <NewMessageLink
+                mailboxId={current.id}
+                style={{ "--i": 2 } as React.CSSProperties}
+                className="nav-item mb-3 flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-lime font-semibold text-lime-ink transition hover:bg-[#f0ff5b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet active:scale-[0.98] max-md:h-12"
+              >
+                <PenLine className="size-4" /> {t({ id: "shell.new_message", message: "New message" })}
+              </NewMessageLink>
+              <nav aria-label={t({ id: "shell.folders", message: "Folders" })} className="flex flex-col gap-0.5">
+                {FOLDERS.map((f, n) => [
+                  <NavItem
+                    key={f.id}
+                    href={`/mb/${current.id}/${f.id}`}
+                    active={folder === f.id}
+                    icon={folderIcon[f.id]}
+                    count={badge(f.id)}
+                    strong={f.id === "inbox"}
+                    i={3 + n}
+                  >
+                    {folderName(f.id)}
+                  </NavItem>,
+                  // Drafts come after Sent: they're the writer's own, not a folder of mail.
+                  f.id === "sent" && (
+                    <NavItem
+                      key="drafts"
+                      href={`/mb/${current.id}/drafts`}
+                      active={folder === "drafts"}
+                      icon={FileText}
+                      count={drafts}
+                      countLabel={t({ id: "shell.drafts_count", message: plural(drafts, { one: "# draft", other: "# drafts" }) })}
+                      i={3 + n}
+                    >
+                      {t({ id: "folder.drafts", message: "Drafts" })}
+                    </NavItem>
+                  ),
+                ])}
+                <NavItem href={`/mb/${current.id}/settings`} active={folder === "settings"} icon={Settings} i={3 + FOLDERS.length}>
+                  {t({ id: "shell.mailbox_settings", message: "Mailbox settings" })}
+                </NavItem>
+              </nav>
+            </>
+          )}
+          {all.length === 0 && <p className="px-3 text-xs text-sidebar-muted">{t({ id: "shell.no_mailboxes", message: "No mailboxes yet." })}</p>}
+
+          <div
+            className="nav-item mt-auto flex flex-col gap-1 border-t border-sidebar-border pt-3"
+            style={{ "--i": 4 + FOLDERS.length } as React.CSSProperties}
+          >
+            {user.role === "admin" && (
+              <>
+                <NavItem href="/admin" active={folder === "admin"} icon={Shield}>
+                  {t({ id: "shell.admin", message: "Admin" })}
+                </NavItem>
+                <NavItem href="/admin/api" active={folder === "api"} icon={Webhook}>
+                  {t({ id: "shell.api", message: "API & webhooks" })}
+                </NavItem>
+              </>
+            )}
+            <UserMenu name={user.name} email={user.email} isAdmin={user.role === "admin"} language={user.language} />
+            {user.role === "admin" && (
+              <a
+                href="https://github.com/Softwaiz/gentlemail/blob/main/CHANGELOG.md"
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 pt-1 text-[11px] text-sidebar-muted tabular-nums hover:text-sidebar-foreground"
+              >
+                GentleMail {__APP_VERSION__}
+              </a>
+            )}
+            {/* Opens by itself on the pages of the sidebar, never over a message being written. */}
+            {user.role === "admin" && update && <UpdateNotice key={update.releases[0].version} news={update} announce={!!folder} />}
+          </div>
+        </SidebarNav>
+      </aside>
+
+      <main className={cn("flex min-w-0 flex-col", !bleed && "px-4 pt-6 pb-20 md:px-8 md:pt-7", fab && current && "max-md:pb-24")}>
+        {(flash?.msg || flash?.err) && (
+          <div className={cn(bleed && "px-4 pt-4 md:px-6")}>
+            {flash?.msg && (
+              <div role="status" className="mb-5 flex items-center gap-2 rounded-md border bg-card px-4 py-2.5 text-sm font-medium">
+                <span className="size-2 rounded-full bg-unread" aria-hidden="true" />
+                {flash.msg}
+              </div>
+            )}
+            {flash?.err && (
+              <div
+                role="alert"
+                className="mb-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-sm font-medium text-destructive"
+              >
+                {flash.err}
+              </div>
+            )}
+          </div>
+        )}
+        {children}
+      </main>
+      {/* Messages being written stay here, docked at the bottom right, from page to page. */}
+      {user.id && <ComposeDock userId={user.id} />}
+      {fab && current && <ComposeFab mailboxId={current.id} />}
+      {/* At the top: the bottom of the screen is where messages are written. */}
+      <Toaster position="top-center" />
+    </div>
+  );
+}
+
+/** Page title with an optional line under it and actions on the right. */
+export function PageHeader({
+  title,
+  back,
+  sub,
+  children,
+  className,
+}: {
+  title: React.ReactNode;
+  back?: { href: string; label: string };
+  sub?: React.ReactNode;
+  children?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <header className={cn("mb-6 flex flex-wrap items-end justify-between gap-4", className)}>
+      <div className="min-w-0">
+        {back && (
+          <a
+            href={back.href}
+            className="mb-1.5 inline-flex items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-foreground"
+          >
+            <span aria-hidden="true">‹</span> {back.label}
+          </a>
+        )}
+        <h1 className="text-2xl leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
+        {sub && <div className="mt-1 text-sm text-muted-foreground">{sub}</div>}
+      </div>
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+    </header>
+  );
+}
