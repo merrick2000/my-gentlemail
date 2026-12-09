@@ -40,6 +40,12 @@ export type SendInput = {
   quote?: boolean;
   /** Run in the same step that stores the sent copy (deleting the draft it was written in). */
   alsoRun?: D1PreparedStatement[];
+  /** Sender name for this message only (API); the mailbox's display name otherwise. */
+  fromName?: string;
+  /** Where the recipient's answers go (API). */
+  replyTo?: Addr | null;
+  /** false: send without keeping a copy in "sent" (bulk and automatic mail from an application, API). */
+  saveCopy?: boolean;
 };
 
 const toApi = (a: Addr): string | EmailAddress => (a.name ? { email: a.address, name: a.name } : a.address);
@@ -209,7 +215,8 @@ export async function sendMail(input: SendInput): Promise<string> {
   let result: EmailSendResult;
   try {
     result = await env.EMAIL.send({
-      from: { email: mailbox.address, name: mailbox.display_name },
+      from: { email: mailbox.address, name: input.fromName || mailbox.display_name },
+      replyTo: input.replyTo ? toApi(input.replyTo) : undefined,
       to: input.to.map(toApi),
       cc: input.cc.length ? input.cc.map(toApi) : undefined,
       bcc: input.bcc.length ? input.bcc.map(toApi) : undefined,
@@ -232,6 +239,9 @@ export async function sendMail(input: SendInput): Promise<string> {
     console.error("send failed", e?.code, e?.message);
     throw new SendError(e?.message ?? "Sending failed", e?.code);
   }
+
+  // Sent on behalf of an application that keeps its own log: no copy, so bulk mail doesn't fill the mailbox.
+  if (input.saveCopy === false) return (result as { messageId?: string })?.messageId || newId();
 
   // Store a copy in "sent". The email is already gone: the copy must fit its row whatever
   // the script (D1 counts bytes), so large HTML goes to storage, as for received mail.

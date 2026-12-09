@@ -8,7 +8,7 @@ import { messageJson } from "@/lib/webhooks";
 
 /*
  * Public HTTP API, authenticated with API keys created in Admin → API & webhooks.
- *   POST /api/v1/send                 send (scope: send)
+ *   POST /api/v1/send                 send (scope: send); optional from_name, reply_to, save_copy: false
  *   GET  /api/v1/mailboxes            mailboxes this key can use, with its permissions on each
  *   GET  /api/v1/messages             list and search (scope: read)
  *   GET  /api/v1/messages/:id         one message with text and HTML (scope: read)
@@ -152,6 +152,16 @@ export async function sendMessage(auth: ApiAuth, b: Record<string, unknown> | nu
     }
   }
 
+  let replyTo: Addr | null = null;
+  if (b.reply_to != null) {
+    const list = toAddrs(b.reply_to);
+    if (!list || list.length !== 1) return apiError(422, "invalid_reply_to", '"reply_to" must be one valid email address.');
+    replyTo = list[0]!;
+  }
+  if (b.from_name != null && typeof b.from_name !== "string") return apiError(422, "invalid_from_name", '"from_name" must be a string.');
+  const fromName = typeof b.from_name === "string" ? b.from_name.replace(/["<>\r\n\\]/g, "").trim().slice(0, 80) : "";
+  const saveCopy = b.save_copy !== false;
+
   try {
     const id = await sendMail({
       mailbox,
@@ -166,7 +176,11 @@ export async function sendMessage(auth: ApiAuth, b: Record<string, unknown> | nu
       original,
       mode: original ? "reply" : null,
       quote: b.quote === true,
+      fromName: fromName || undefined,
+      replyTo,
+      saveCopy,
     });
+    if (!saveCopy) return apiJson({ id, thread_id: null, from: mailbox.address, status: "sent", saved: false }, 201);
     const row = await env.DB.prepare("SELECT thread_id FROM messages WHERE id = ?").bind(id).first<{ thread_id: string }>();
     return apiJson({ id, thread_id: row?.thread_id, from: mailbox.address, status: "sent" }, 201);
   } catch (e) {
