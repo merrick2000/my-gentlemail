@@ -1,6 +1,7 @@
 import { Lock, SearchX } from "lucide-react";
 import type { RequestInfo } from "rwsdk/worker";
 import { Shell } from "@/app/components/shell";
+import { SignOutForm } from "@/app/components/push";
 import { Button } from "@/app/components/ui/button";
 import { AuthCard } from "@/app/pages/auth";
 import type { User } from "@/lib/auth";
@@ -14,7 +15,7 @@ import { i18n } from "@/lib/i18n";
  * the sidebar) for signed-in people, so switching mailbox is one click away.
  */
 
-export type ErrorKind = "page" | "mailbox" | "message" | "domain" | "webhook" | "mailbox-restricted" | "admin-restricted";
+export type ErrorKind = "page" | "mailbox" | "message" | "domain" | "webhook" | "list" | "campaign" | "mailbox-restricted" | "admin-restricted" | "lists-restricted";
 
 const ERRORS: Record<ErrorKind, { status: 404 | 403; title: MessageDescriptor; body: MessageDescriptor }> = {
   page: {
@@ -42,6 +43,16 @@ const ERRORS: Record<ErrorKind, { status: 404 | 403; title: MessageDescriptor; b
     title: msg({ id: "errors.webhook_title", message: "Webhook not found" }),
     body: msg({ id: "errors.webhook_body", message: "This webhook doesn't exist. It may have been deleted, or the link is wrong." }),
   },
+  list: {
+    status: 404,
+    title: msg({ id: "errors.list_title", message: "List not found" }),
+    body: msg({ id: "errors.list_body", message: "This list doesn't exist. It may have been deleted, or the link is wrong." }),
+  },
+  campaign: {
+    status: 404,
+    title: msg({ id: "errors.campaign_title", message: "Campaign not found" }),
+    body: msg({ id: "errors.campaign_body", message: "This campaign doesn't exist. It may have been deleted, or the link is wrong." }),
+  },
   "mailbox-restricted": {
     status: 403,
     title: msg({ id: "errors.restricted_title", message: "Access restricted" }),
@@ -51,6 +62,11 @@ const ERRORS: Record<ErrorKind, { status: 404 | 403; title: MessageDescriptor; b
     status: 403,
     title: msg({ id: "errors.restricted_title", message: "Access restricted" }),
     body: msg({ id: "errors.admin_restricted_body", message: "Only admins can open this page." }),
+  },
+  "lists-restricted": {
+    status: 403,
+    title: msg({ id: "errors.restricted_title", message: "Access restricted" }),
+    body: msg({ id: "errors.lists_restricted_body", message: "Lists and campaigns are open to admins and to people an admin allows. Ask an admin for access." }),
   },
 };
 
@@ -97,9 +113,9 @@ export function ErrorPage({ kind, user, mailboxId }: { kind: ErrorKind; user: Us
               <a href="/">{t({ id: "oauth.back", message: "Back to your mail" })}</a>
             </Button>
             {restricted && (
-              <form method="post" action="/logout">
+              <SignOutForm>
                 <Button variant="outline">{t({ id: "errors.switch_user", message: "Sign in as someone else" })}</Button>
-              </form>
+              </SignOutForm>
             )}
           </div>
         </div>
